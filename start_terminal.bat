@@ -7,9 +7,10 @@ echo.
 
 cd /d "%~dp0"
 
-REM Check for access token
-if not exist "access_token.txt" (
-    echo [!] access_token.txt not found.
+REM Check for access token in .env
+findstr /R /C:"^KITE_ACCESS_TOKEN=.." ".env" >nul 2>&1
+if errorlevel 1 (
+    echo [!] No KITE_ACCESS_TOKEN found in .env.
     echo [*] Running update_token.py to authenticate...
     python update_token.py
     if errorlevel 1 (

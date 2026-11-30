@@ -11,16 +11,17 @@ A local, real-time options/futures orderflow terminal for NIFTY, BANKNIFTY and S
 ```bash
 pip install -r requirements.txt
 
-python update_token.py      # daily Kite access token -> access_token.txt (TOTP auto-login if KITE_USER_ID/PASSWORD/TOTP_SECRET set, else manual paste)
+python update_token.py      # daily Kite access token -> KITE_ACCESS_TOKEN in .env (TOTP auto-login if configured, else menu: browser login or paste a token)
+python update_token.py --access-token [XXXX]   # verify + save an existing token (hidden prompt if no value; needs only KITE_API_KEY)
 python data_fetcher.py      # process 1: KiteTicker -> CSV + ws://localhost:8765 broadcast
 python backend_server.py    # process 2: Flask on :8050 (consumes the ws feed + CSVs)
 ```
 
-On Windows, `start_terminal.bat` runs the token step if `access_token.txt` is missing, starts both processes in separate windows, and opens the browser. `stop_terminal.bat` kills python processes whose command line contains `data_fetcher.py` or `backend_server.py`.
+On Windows, `start_terminal.bat` runs the token step if `.env` has no `KITE_ACCESS_TOKEN`, starts both processes in separate windows, and opens the browser. `stop_terminal.bat` kills python processes whose command line contains `data_fetcher.py` or `backend_server.py`.
 
 There is no test suite, linter, or build step. To verify a change, run the processes and open `http://localhost:8050`. `GET /api/status` shows whether the backend is connected to the live feed and which indices are cached.
 
-Credentials live in `config.py` and can be overridden by env vars (`KITE_API_KEY`, `KITE_API_SECRET`, `KITE_ACCESS_TOKEN`, `KITE_USER_ID`, `KITE_PASSWORD`, `KITE_TOTP_SECRET`, `HISTORICAL_DATA_DIR`). `config.get_access_token()` checks `access_token.txt` first, then the env/config value. Importing `config` creates `data/`, `data/cache/` and `logs/`.
+Credentials live in `.env` (template: `.env.example`), loaded by `config.py` via python-dotenv. Real environment variables override `.env`. `config.get_access_token()` just returns `KITE_ACCESS_TOKEN`; `access_token.txt` is retired. `update_token.py` rewrites only the `KITE_ACCESS_TOKEN` line of `.env`. Importing `config` creates `data/`, `data/cache/` and `logs/`. Domain terms (access token vs request token vs API secret) are defined in `GLOSSARY.md`.
 
 ## Architecture
 
@@ -78,4 +79,4 @@ Credentials live in `config.py` and can be overridden by env vars (`KITE_API_KEY
   - Buy-side value = lots × lot size × LTP.
   - Sell-side value = an assumed SPAN margin per lot (about ₹1.30L NIFTY, ₹1.40L BANKNIFTY, ₹1.20L SENSEX).
   - Net flow = (CE buy + PE sell) − (CE sell + PE buy), shown in ₹ Cr.
-- Never commit `access_token.txt`, `data/`, `*.csv` or `*.pkl` (all already in `.gitignore`).
+- Never commit `.env`, `data/`, `*.csv` or `*.pkl` (all already in `.gitignore`).

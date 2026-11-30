@@ -108,26 +108,30 @@ pip install -r requirements.txt
 ```
 
 ### 3. Configuration
-Open `config.py` and set your Kite API credentials:
-```python
-# config.py
-KITE_API_KEY = "your_kite_api_key_here"
-KITE_API_SECRET = "your_kite_api_secret_here"
+Copy `.env.example` to `.env` and fill in your Kite credentials:
+```bash
+KITE_API_KEY=your_kite_api_key
+KITE_API_SECRET=your_kite_api_secret
 
-# (Optional) For automated zero-click login via TOTP:
-KITE_USER_ID = "your_user_id"
-KITE_PASSWORD = "your_password"
-KITE_TOTP_SECRET = "your_base32_totp_secret"  # from your authenticator setup
+# (Optional) automated zero-click login via TOTP:
+KITE_USER_ID=your_user_id
+KITE_PASSWORD=your_password
+KITE_TOTP_SECRET=your_base32_totp_secret
 ```
-*(Tip: You can also set these via environment variables).*
+Real environment variables override values in `.env`. Ports and paths stay in `config.py`.
 
-### 4. Generate Daily Access Token
-Zerodha Kite requires a fresh access token each trading day. Run:
+### 4. Get the Daily Access Token
+Zerodha Kite requires a fresh access token each trading day. It is stored as `KITE_ACCESS_TOKEN` in `.env`. Run:
 ```bash
 python update_token.py
 ```
-- **Automated Mode**: If you filled in `KITE_USER_ID`, `KITE_PASSWORD`, and `KITE_TOTP_SECRET`, it logs in headlessly, generates the access token, and saves it to `access_token.txt` in ~2 seconds.
-- **Manual Web Mode**: If credentials are not provided, it prints the Kite login URL. Open it in your browser, log in, copy the redirected URL or `request_token`, and paste it into the console.
+- **Automated Mode**: If `KITE_USER_ID`, `KITE_PASSWORD`, and `KITE_TOTP_SECRET` are set, it logs in headlessly and saves the token in ~2 seconds.
+- **Interactive Menu**: Otherwise choose `[1]` browser login (paste the redirected URL or `request_token`; needs `KITE_API_SECRET`) or `[2]` paste an access token you already have.
+- **Bring your own token**: `python update_token.py --access-token XXXX`, or `--access-token` alone for a hidden prompt (keeps it out of shell history). The token is verified with Kite before `.env` is updated, and only `KITE_API_KEY` is required.
+
+You can also paste `KITE_ACCESS_TOKEN=...` into `.env` by hand, but that skips verification.
+
+> `access_token.txt` from older versions is no longer used and can be deleted.
 
 ### 5. Launch the Terminal
 #### On Windows:
@@ -150,7 +154,8 @@ Open your browser at **`http://localhost:8050`**.
 
 ```
 kite_orderflow/
-├── config.py                 # Central configuration (API keys, ports, paths)
+├── config.py                 # Central configuration (loads .env; ports, paths)
+├── .env.example              # Credentials template (copy to .env)
 ├── update_token.py           # Automated or interactive Kite token updater
 ├── data_fetcher.py           # WebSocket tick streamer & orderflow processor
 ├── backend_server.py         # Flask REST API & TradingView charting engine
@@ -188,7 +193,7 @@ $$\mathbf{\text{Candle Net Flow}} = \mathbf{\text{Bullish Force}} - \mathbf{\tex
 ---
 
 ## 🔒 Security & Best Practices
-- **Never commit `access_token.txt` or `.env` files to GitHub**. The `.gitignore` file is pre-configured to block them.
+- **Never commit your `.env` file (or a legacy `access_token.txt`) to GitHub**. The `.gitignore` file is pre-configured to block them.
 - Keep your `KITE_API_SECRET` and `KITE_PASSWORD` strictly confidential.
 - The terminal runs locally on your machine on `http://localhost:8050`.
 

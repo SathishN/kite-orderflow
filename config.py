@@ -1,21 +1,28 @@
 """
 config.py - Configuration for Kite Orderflow Terminal
 
-Fill in your Zerodha Kite Connect API credentials below.
-You can get your API Key and Secret from https://developers.kite.trade/
+Credentials are read from a `.env` file in this folder (see `.env.example`)
+or from real environment variables (which take precedence over `.env`).
+Get your API key and secret from https://developers.kite.trade/
 
-Tip: Never commit your API Secret or active tokens to public GitHub repositories!
+Never commit `.env`: it holds your API secret and daily access token.
 """
 
 import os
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+except ImportError:
+    pass  # python-dotenv missing: only real environment variables are used
+
 # ==============================================================================
 # 1. KITE CONNECT CREDENTIALS
 # ==============================================================================
-KITE_API_KEY = os.getenv("KITE_API_KEY", "your_kite_api_key_here")
-KITE_API_SECRET = os.getenv("KITE_API_SECRET", "your_kite_api_secret_here")
+KITE_API_KEY = os.getenv("KITE_API_KEY", "")
+KITE_API_SECRET = os.getenv("KITE_API_SECRET", "")
 
-# Access token will be loaded automatically from access_token.txt if present
+# Daily access token: paste it into .env, or generate it with `python update_token.py`
 KITE_ACCESS_TOKEN = os.getenv("KITE_ACCESS_TOKEN", "")
 
 # (Optional) Credentials for Automated Zero-Click Headless Login with TOTP
@@ -51,17 +58,5 @@ for d in [DATA_DIR, CACHE_DIR, LOGS_DIR]:
 # 4. TOKEN LOADER HELPER
 # ==============================================================================
 def get_access_token():
-    """Returns the active Kite access token from file, env, or config."""
-    token_file = os.path.join(BASE_DIR, "access_token.txt")
-    if os.path.exists(token_file):
-        try:
-            with open(token_file, "r") as f:
-                token = f.read().strip()
-                if token:
-                    return token
-        except Exception:
-            pass
-    if KITE_ACCESS_TOKEN and KITE_ACCESS_TOKEN != "your_kite_access_token_here":
-        return KITE_ACCESS_TOKEN
-    return os.getenv("KITE_ACCESS_TOKEN", "")
-
+    """Returns the active Kite access token (KITE_ACCESS_TOKEN from .env or the environment)."""
+    return os.getenv("KITE_ACCESS_TOKEN", "").strip()

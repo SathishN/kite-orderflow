@@ -22,6 +22,8 @@ except ImportError:
 
 import queue
 
+import config as user_config  # must precede the listener threads below
+
 # SMC & Orderflow Indicators Engine
 from smc_orderflow_indicators import (
     detect_swings, detect_structure_bos_choch, detect_fvg,
@@ -78,8 +80,11 @@ threading.Thread(target=ws_listener_thread, daemon=True).start()
 
 app = Flask(__name__)
 
+# Silence per-request access logs (the UI polls every 2s); errors still show
+import logging
+logging.getLogger("werkzeug").setLevel(logging.ERROR)
+
 # Initialize Kite & Configuration
-import config as user_config
 
 KITE_API_KEY = getattr(user_config, "KITE_API_KEY", "")
 KITE_ACCESS_TOKEN = user_config.get_access_token() if hasattr(user_config, "get_access_token") else getattr(user_config, "KITE_ACCESS_TOKEN", "")
@@ -176,8 +181,7 @@ def get_multi_day_mp_levels(index_name, symbol):
         sym_df['price_level'] = round(sym_df['typical_price'] / TICK_SIZE) * TICK_SIZE
         
         vol_profile = sym_df.groupby('price_level')['volume'].sum().reset_index()
-        vol_profile.rename(columns={'volume': 'total_vol'}, inplace=True)
-        
+        vol_profile = vol_profile.rename(columns={'volume': 'total_vol'})
         if vol_profile.empty:
             return None, None, None
             
@@ -274,8 +278,7 @@ def get_historical_smc_order_blocks_data(symbol):
             
         df = pd.DataFrame(hist_data)
         df['date'] = pd.to_datetime(df['date']).dt.tz_localize(None)
-        df.set_index('date', inplace=True)
-        
+        df = df.set_index('date')
         bullish_obs, bearish_obs, indices = get_smc_order_blocks(df, k=2, lookahead=5)
         
         HISTORICAL_SMC_CACHE[symbol] = (bullish_obs, bearish_obs, indices)
@@ -310,7 +313,7 @@ def backfill_missing_morning_data(df):
                     hist = kite.historical_data(token, today_915.strftime("%Y-%m-%d %H:%M:%S"), first_tick.strftime("%Y-%m-%d %H:%M:%S"), "minute")
                     if hist:
                         hdf = pd.DataFrame(hist)
-                        hdf.rename(columns={'date': 'timestamp', 'close': 'ltp'}, inplace=True)
+                        hdf = hdf.rename(columns={'date': 'timestamp', 'close': 'ltp'})
                         hdf['symbol'] = sym
                         backfill_dfs.append(hdf)
                 except Exception as e:
@@ -332,7 +335,7 @@ def backfill_missing_morning_data(df):
                         combined_backfill[col] = 0
                 
                 df = pd.concat([combined_backfill, df], ignore_index=True)
-                df.sort_values('timestamp', inplace=True)
+                df = df.sort_values('timestamp')
                 print("Morning backfill complete.")
     except Exception as e:
         print(f"Error in backfilling: {e}")
@@ -403,10 +406,10 @@ def load_multi_day_tick_data(index_name, days=10):
                                 try:
                                     f_fut = fut_files[0]
                                     odf_fut = pd.read_csv(f_fut, usecols=['timestamp', 'last_price', 'volume', 'buy_quantity', 'sell_quantity', 'oi'])
-                                    odf_fut.rename(columns={'last_price': 'ltp', 'buy_quantity': 'buy_vol', 'sell_quantity': 'sell_vol'}, inplace=True)
+                                    odf_fut = odf_fut.rename(columns={'last_price': 'ltp', 'buy_quantity': 'buy_vol', 'sell_quantity': 'sell_vol'})
                                     odf_fut['timestamp'] = pd.to_datetime(odf_fut['timestamp'], format='mixed', errors='coerce').dt.tz_localize(None)
-                                    odf_fut.dropna(subset=['timestamp'], inplace=True)
-                                    odf_fut.set_index('timestamp', inplace=True)
+                                    odf_fut = odf_fut.dropna(subset=['timestamp'])
+                                    odf_fut = odf_fut.set_index('timestamp')
                                     odf_fut = odf_fut.between_time('09:15', '15:30').reset_index()
                                     odf_fut['symbol'] = f"{idx_folder}_FUT"
                                     cached_day = pd.concat([cached_day, odf_fut], ignore_index=True)
@@ -431,11 +434,11 @@ def load_multi_day_tick_data(index_name, days=10):
 
         try:
             spot_df = pd.read_csv(spot_files[0], usecols=['timestamp', 'last_price'])
-            spot_df.rename(columns={'last_price': 'ltp'}, inplace=True)
+            spot_df = spot_df.rename(columns={'last_price': 'ltp'})
             spot_df['symbol'] = spot_symbol
             spot_df['timestamp'] = pd.to_datetime(spot_df['timestamp'], format='mixed', errors='coerce').dt.tz_localize(None)
-            spot_df.dropna(subset=['timestamp'], inplace=True)
-            spot_df.set_index('timestamp', inplace=True)
+            spot_df = spot_df.dropna(subset=['timestamp'])
+            spot_df = spot_df.set_index('timestamp')
             spot_df = spot_df.between_time('09:15', '15:30').reset_index()
             if spot_df.empty:
                 continue
@@ -481,10 +484,10 @@ def load_multi_day_tick_data(index_name, days=10):
                     cols_to_read.append('oi')
 
                 odf = pd.read_csv(f, usecols=cols_to_read)
-                odf.rename(columns={price_col: 'ltp'}, inplace=True)
+                odf = odf.rename(columns={price_col: 'ltp'})
                 odf['timestamp'] = pd.to_datetime(odf['timestamp'], format='mixed', errors='coerce').dt.tz_localize(None)
-                odf.dropna(subset=['timestamp'], inplace=True)
-                odf.set_index('timestamp', inplace=True)
+                odf = odf.dropna(subset=['timestamp'])
+                odf = odf.set_index('timestamp')
                 odf = odf.between_time('09:15', '15:30')
                 if odf.empty:
                     continue
@@ -517,7 +520,7 @@ def load_multi_day_tick_data(index_name, days=10):
                     'buy_vol': 'sum',
                     'sell_vol': 'sum'
                 }).dropna(subset=['ltp']).reset_index()
-                res_opt.rename(columns={vol_col: 'volume'}, inplace=True)
+                res_opt = res_opt.rename(columns={vol_col: 'volume'})
                 res_opt['symbol'] = sym
 
                 # If OI was missing or 0 from tick file, fetch exact 1-minute historical OI from Kite API
@@ -537,7 +540,7 @@ def load_multi_day_tick_data(index_name, days=10):
                                 hist_df['timestamp'] = pd.to_datetime(hist_df['date']).dt.tz_localize(None)
                                 hist_df = hist_df[['timestamp', 'oi']].dropna()
                                 if not hist_df.empty:
-                                    res_opt.drop(columns=['oi'], inplace=True, errors='ignore')
+                                    res_opt = res_opt.drop(columns=['oi'], errors='ignore')
                                     res_opt = pd.merge_asof(
                                         res_opt.sort_values('timestamp'),
                                         hist_df.sort_values('timestamp'),
@@ -558,10 +561,10 @@ def load_multi_day_tick_data(index_name, days=10):
             try:
                 f_fut = fut_files[0]
                 odf_fut = pd.read_csv(f_fut, usecols=['timestamp', 'last_price', 'volume', 'buy_quantity', 'sell_quantity', 'oi'])
-                odf_fut.rename(columns={'last_price': 'ltp', 'buy_quantity': 'buy_vol', 'sell_quantity': 'sell_vol'}, inplace=True)
+                odf_fut = odf_fut.rename(columns={'last_price': 'ltp', 'buy_quantity': 'buy_vol', 'sell_quantity': 'sell_vol'})
                 odf_fut['timestamp'] = pd.to_datetime(odf_fut['timestamp'], format='mixed', errors='coerce').dt.tz_localize(None)
-                odf_fut.dropna(subset=['timestamp'], inplace=True)
-                odf_fut.set_index('timestamp', inplace=True)
+                odf_fut = odf_fut.dropna(subset=['timestamp'])
+                odf_fut = odf_fut.set_index('timestamp')
                 odf_fut = odf_fut.between_time('09:15', '15:30').reset_index()
                 odf_fut['symbol'] = f"{idx_folder}_FUT"
                 current_day_parts.append(odf_fut)
@@ -583,8 +586,7 @@ def load_multi_day_tick_data(index_name, days=10):
         return None
 
     combined = pd.concat(day_dfs, ignore_index=True)
-    combined.sort_values('timestamp', inplace=True)
-
+    combined = combined.sort_values('timestamp')
     with historical_cache_lock:
         HISTORICAL_TICK_CACHE[cache_key] = combined
 
@@ -629,9 +631,9 @@ def load_tick_data(index_name):
                             df_chunk = pd.read_csv(fpath)
                             if not df_chunk.empty and 'timestamp' in df_chunk.columns:
                                 df_chunk['timestamp'] = pd.to_datetime(df_chunk['timestamp'], format='mixed', errors='coerce').dt.tz_localize(None)
-                                df_chunk.dropna(subset=['timestamp'], inplace=True)
+                                df_chunk = df_chunk.dropna(subset=['timestamp'])
                                 if not df_chunk.empty:
-                                    df_chunk.set_index('timestamp', inplace=True)
+                                    df_chunk = df_chunk.set_index('timestamp')
                                     df_chunk = df_chunk.between_time('09:15', '15:30')
                                     if not df_chunk.empty:
                                         df_chunk = backfill_missing_morning_data(df_chunk.reset_index()).set_index('timestamp')
@@ -661,9 +663,9 @@ def load_tick_data(index_name):
                             df_chunk = pd.read_csv(fpath)
                             if not df_chunk.empty and 'timestamp' in df_chunk.columns:
                                 df_chunk['timestamp'] = pd.to_datetime(df_chunk['timestamp'], format='mixed', errors='coerce').dt.tz_localize(None)
-                                df_chunk.dropna(subset=['timestamp'], inplace=True)
+                                df_chunk = df_chunk.dropna(subset=['timestamp'])
                                 if not df_chunk.empty:
-                                    df_chunk.set_index('timestamp', inplace=True)
+                                    df_chunk = df_chunk.set_index('timestamp')
                                     df_chunk = df_chunk.between_time('09:15', '15:30').reset_index()
                                     if not df_chunk.empty:
                                         df_chunk = backfill_missing_morning_data(df_chunk)
@@ -680,8 +682,8 @@ def load_tick_data(index_name):
             
         if parts:
             df = pd.concat(parts, ignore_index=True)
-            df.drop_duplicates(subset=['timestamp', 'symbol'], keep='last', inplace=True)
-            df.sort_values('timestamp', inplace=True)
+            df = df.drop_duplicates(subset=['timestamp', 'symbol'], keep='last')
+            df = df.sort_values('timestamp')
         else:
             df = pd.DataFrame()
             
@@ -698,7 +700,7 @@ def load_tick_data(index_name):
             if new_ticks:
                 new_df = pd.DataFrame(new_ticks)
                 new_df['timestamp'] = pd.to_datetime(new_df['timestamp'], format='mixed', errors='coerce').dt.tz_localize(None)
-                new_df.dropna(subset=['timestamp'], inplace=True)
+                new_df = new_df.dropna(subset=['timestamp'])
                 if not new_df.empty:
                     cache['df'] = pd.concat([cache['df'], new_df], ignore_index=True)
                     
@@ -777,8 +779,7 @@ def generate_figure(df, selected_symbol, index_name, timeframe='1Min'):
     if sym_df.empty:
          return go.Figure().update_layout(title="Waiting for data...", template='plotly_dark')
          
-    sym_df.set_index('timestamp', inplace=True)
-    
+    sym_df = sym_df.set_index('timestamp')
     ohlc = sym_df['ltp'].resample(timeframe).ohlc().dropna()
     if ohlc.empty:
         return go.Figure().update_layout(title=f"Not enough data for {timeframe} bars...", template='plotly_dark')
@@ -807,10 +808,9 @@ def generate_figure(df, selected_symbol, index_name, timeframe='1Min'):
         session_vp['total_vol'] = session_vp['buy_vol'] + session_vp['sell_vol']
     else:
         vol_profile = sym_df.groupby([pd.Grouper(freq=timeframe), 'price_level'])[['ask_qty_0', 'bid_qty_0']].last().reset_index()
-        vol_profile.rename(columns={'ask_qty_0': 'buy_vol', 'bid_qty_0': 'sell_vol'}, inplace=True)
-        
+        vol_profile = vol_profile.rename(columns={'ask_qty_0': 'buy_vol', 'bid_qty_0': 'sell_vol'})
         session_vp = sym_df.groupby('price_level')[['ask_qty_0', 'bid_qty_0']].last().reset_index()
-        session_vp.rename(columns={'ask_qty_0': 'buy_vol', 'bid_qty_0': 'sell_vol'}, inplace=True)
+        session_vp = session_vp.rename(columns={'ask_qty_0': 'buy_vol', 'bid_qty_0': 'sell_vol'})
         session_vp['total_vol'] = session_vp['buy_vol'] + session_vp['sell_vol']
         
     # OPTIMIZATION: Only render the footprint numbers and POC shapes for the last 60 candles
@@ -1301,8 +1301,7 @@ def get_multi_tf_smc_levels(spot_symbol, spot_df=None):
                     continue
                 df = pd.DataFrame(hist)
                 df['date'] = pd.to_datetime(df['date']).dt.tz_localize(None)
-                df.set_index('date', inplace=True)
-                
+                df = df.set_index('date')
                 if resample_4h:
                     df = df.resample('4h', closed='left', label='left').agg({
                         'open': 'first',
@@ -1377,8 +1376,8 @@ def get_multi_tf_smc_levels(spot_symbol, spot_df=None):
             s_df = spot_df.copy()
             if 'timestamp' in s_df.columns:
                 s_df['timestamp'] = pd.to_datetime(s_df['timestamp'])
-                s_df.set_index('timestamp', inplace=True)
-            s_df.sort_index(inplace=True)
+                s_df = s_df.set_index('timestamp')
+            s_df = s_df.sort_index()
             price_col = 'ltp' if 'ltp' in s_df.columns else 'close' if 'close' in s_df.columns else s_df.columns[0]
             
             tf_resample_map = {
@@ -1465,9 +1464,8 @@ def generate_spot_figure(df, index_name, timeframe='1Min'):
         return go.Figure().update_layout(title=f"Waiting for Futures ticks for {index_name}...", template='plotly_dark')
         
     spot_df = df[df['symbol'] == fut_symbol].copy()
-    spot_df.set_index('timestamp', inplace=True)
-    spot_df.sort_index(inplace=True)
-    
+    spot_df = spot_df.set_index('timestamp')
+    spot_df = spot_df.sort_index()
     ohlc = spot_df['ltp'].resample(timeframe).ohlc().dropna()
     if ohlc.empty:
         return go.Figure().update_layout(title=f"Not enough Futures data for {timeframe}...", template='plotly_dark')
@@ -1589,9 +1587,8 @@ def generate_spot_figure(df, index_name, timeframe='1Min'):
     if spot_df.empty:
         return go.Figure().update_layout(title=f"Waiting for Spot ticks for {index_name}...", template='plotly_dark')
         
-    spot_df.set_index('timestamp', inplace=True)
-    spot_df.sort_index(inplace=True)
-    
+    spot_df = spot_df.set_index('timestamp')
+    spot_df = spot_df.sort_index()
     ohlc = spot_df['ltp'].resample(timeframe).ohlc().dropna()
     if ohlc.empty:
         return go.Figure().update_layout(title=f"Not enough Spot data for {timeframe}...", template='plotly_dark')
@@ -1612,9 +1609,8 @@ def generate_spot_figure(df, index_name, timeframe='1Min'):
     pe_oi_change_series = pd.Series(0, index=ohlc.index)
     
     if not opts_df.empty and 'buy_vol' in opts_df.columns:
-        opts_df.set_index('timestamp', inplace=True)
-        opts_df.sort_index(inplace=True)
-        
+        opts_df = opts_df.set_index('timestamp')
+        opts_df = opts_df.sort_index()
         atm_mask = opts_df['symbol'].apply(lambda s: any(str(int(st)) in s for st in atm_strikes))
         target_opts = opts_df[atm_mask]
         
@@ -1794,8 +1790,8 @@ def get_oi_chart(index_name, timeframe):
     if spot_df.empty:
         return json.dumps(go.Figure(), cls=plotly.utils.PlotlyJSONEncoder)
         
-    spot_df.set_index('timestamp', inplace=True)
-    spot_df.sort_index(inplace=True)
+    spot_df = spot_df.set_index('timestamp')
+    spot_df = spot_df.sort_index()
     ohlc = spot_df['ltp'].resample(timeframe).last().dropna()
     
     step = 50 if index_name.lower() == 'nifty' else 100
@@ -1807,9 +1803,8 @@ def get_oi_chart(index_name, timeframe):
     if opts_df.empty or 'oi' not in opts_df.columns:
         return json.dumps(go.Figure(), cls=plotly.utils.PlotlyJSONEncoder)
         
-    opts_df.set_index('timestamp', inplace=True)
-    opts_df.sort_index(inplace=True)
-    
+    opts_df = opts_df.set_index('timestamp')
+    opts_df = opts_df.sort_index()
     atm_mask = opts_df['symbol'].apply(lambda s: any(str(int(st)) in s for st in atm_strikes))
     target_opts = opts_df[atm_mask]
     
@@ -1934,15 +1929,13 @@ def compute_profile_levels(spot_df, fut_df, index_name, timeframe='5Min'):
         if 'timestamp' in spot_df.columns:
             spot_df = spot_df.copy()
             spot_df['timestamp'] = pd.to_datetime(spot_df['timestamp'])
-            spot_df.set_index('timestamp', inplace=True)
-            spot_df.sort_index(inplace=True)
-
+            spot_df = spot_df.set_index('timestamp')
+            spot_df = spot_df.sort_index()
         if fut_df is not None and not fut_df.empty and 'timestamp' in fut_df.columns:
             fut_df = fut_df.copy()
             fut_df['timestamp'] = pd.to_datetime(fut_df['timestamp'])
-            fut_df.set_index('timestamp', inplace=True)
-            fut_df.sort_index(inplace=True)
-
+            fut_df = fut_df.set_index('timestamp')
+            fut_df = fut_df.sort_index()
         step = 5.0 if index_name.lower() == 'nifty' else 25.0 if index_name.lower() == 'banknifty' else 50.0
         dates = sorted(pd.Series(spot_df.index.date).unique())
         if not dates:
@@ -2200,9 +2193,8 @@ def generate_tv_json(df, symbol, index_name, timeframe):
         
     if spot_df.empty: return {"error": "Waiting for Spot ticks"}
         
-    spot_df.set_index('timestamp', inplace=True)
-    spot_df.sort_index(inplace=True)
-    
+    spot_df = spot_df.set_index('timestamp')
+    spot_df = spot_df.sort_index()
     ohlc = spot_df['ltp'].resample(timeframe).ohlc().dropna()
     if ohlc.empty: return {"error": "Not enough Spot data"}
         
@@ -2237,9 +2229,8 @@ def generate_tv_json(df, symbol, index_name, timeframe):
     iceberg_bull_map = {}
     
     if not opts_df.empty and 'buy_vol' in opts_df.columns:
-        opts_df.set_index('timestamp', inplace=True)
-        opts_df.sort_index(inplace=True)
-        
+        opts_df = opts_df.set_index('timestamp')
+        opts_df = opts_df.sort_index()
         # 1. Resample options with full OHLC and volume
         if 'ltp' in opts_df.columns:
             opts_res = opts_df.groupby([pd.Grouper(freq=timeframe), 'symbol']).agg(
@@ -2276,7 +2267,7 @@ def generate_tv_json(df, symbol, index_name, timeframe):
         opts_res['opt_type'] = opts_res['symbol'].map(sym_to_type)
         
         # 2. Calculate Intraday OI Change per symbol
-        opts_res.sort_values(['symbol', 'timestamp'], inplace=True)
+        opts_res = opts_res.sort_values(['symbol', 'timestamp'])
         opts_res['date'] = opts_res['timestamp'].dt.date
         opts_res['oi_change'] = opts_res.groupby(['symbol', 'date'])['oi'].diff().fillna(0)
         
@@ -2298,7 +2289,7 @@ def generate_tv_json(df, symbol, index_name, timeframe):
             target_opts['lower_wick'] = np.where(target_opts['rng'] > 0, (np.minimum(target_opts['opt_open'], target_opts['opt_close']) - target_opts['opt_low']) / target_opts['rng'], 0.0)
 
             # Rolling volume stats per symbol to detect institutional volume anomalies
-            target_opts.sort_values(['symbol', 'timestamp'], inplace=True)
+            target_opts = target_opts.sort_values(['symbol', 'timestamp'])
             target_opts['vol_mean'] = target_opts.groupby('symbol')['tot_vol'].transform(lambda s: s.rolling(10, min_periods=3).mean())
             target_opts['vol_std'] = target_opts.groupby('symbol')['tot_vol'].transform(lambda s: s.rolling(10, min_periods=3).std())
             target_opts['vol_z'] = np.where(target_opts['vol_std'] > 0, (target_opts['tot_vol'] - target_opts['vol_mean']) / target_opts['vol_std'], 0.0)
@@ -3215,8 +3206,8 @@ def generate_tv_json(df, symbol, index_name, timeframe):
     fut_markers_dict = {}
 
     if not fut_df.empty and 'ltp' in fut_df.columns:
-        fut_df.set_index('timestamp', inplace=True)
-        fut_df.sort_index(inplace=True)
+        fut_df = fut_df.set_index('timestamp')
+        fut_df = fut_df.sort_index()
         fut_ohlc = fut_df['ltp'].resample(timeframe).ohlc().dropna()
         if not fut_ohlc.empty:
             fut_buy_vol = fut_df['buy_vol'].resample(timeframe).sum().reindex(fut_ohlc.index).fillna(0)

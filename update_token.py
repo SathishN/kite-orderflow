@@ -1,15 +1,20 @@
 """
 update_token.py - Kite Connect Token Generator & Updater
 
-Generates a fresh daily Kite access token and saves it to access_token.txt.
-Supports two login methods:
-  1. Automated Zero-Click Headless Login (requires KITE_USER_ID, KITE_PASSWORD, and KITE_TOTP_SECRET in config.py)
-  2. Manual Web Login (opens login URL in browser, extracts request_token from redirect)
+Obtains a daily Kite access token and saves it as KITE_ACCESS_TOKEN in .env.
+Supported ways:
+  1. Pass an existing access token: `--access-token XXXX`, or `--access-token` alone for a hidden prompt
+     (verified with kite.profile() first; needs only KITE_API_KEY)
+  2. Automated headless login (KITE_USER_ID, KITE_PASSWORD, KITE_TOTP_SECRET in .env)
+  3. Interactive menu: browser login (paste redirect URL / request_token) or paste an access token
 """
 
 import os
 import sys
+import argparse
+import getpass
 import json
+import re
 import urllib.parse
 from datetime import datetime
 
@@ -22,7 +27,7 @@ except ImportError:
 
 import config
 
-TOKEN_FILE = os.path.join(config.BASE_DIR, "access_token.txt")
+ENV_FILE = os.path.join(config.BASE_DIR, ".env")
 
 def automated_login():
     """Attempts headless automated login using user credentials and TOTP."""
@@ -114,50 +119,94 @@ def manual_login():
             return parsed["request_token"][0]
     return user_input
 
+def save_access_token(access_token):
+    """Sets KITE_ACCESS_TOKEN in .env, leaving every other line untouched (creates the file if missing)."""
+    lines = []
+    if os.path.exists(ENV_FILE):
+        with open(ENV_FILE, "r", encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    new_line = f"KITE_ACCESS_TOKEN={access_token}"
+    for i, line in enumerate(lines):
+        if re.match(r"\s*(export\s+)?KITE_ACCESS_TOKEN\s*=", line):
+            lines[i] = new_line
+            break
+    else:
+        lines.append(new_line)
+    with open(ENV_FILE, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def verify_and_save(kite, access_token):
+    """Verifies the token via kite.profile(), then saves it to .env."""
+    kite.set_access_token(access_token)
+    profile = kite.profile()
+    print("\n" + "=" * 70)
+    print(" [SUCCESS] Authenticated successfully!")
+    print(f" User: {profile.get('user_name', 'Kite Trader')} ({profile.get('user_id', 'Unknown')})")
+    save_access_token(access_token)
+    print(f" Saved KITE_ACCESS_TOKEN to: {ENV_FILE}")
+    print(" Valid until: Tomorrow morning ~06:00 AM IST")
+    print("=" * 70)
+    print("\nYou can now start the terminal by running: python data_fetcher.py")
+
+
+def use_existing_access_token(token):
+    """Verify and save an access token supplied by the user. Exits with an error if it is invalid."""
+    if not token:
+        token = getpass.getpass("Paste access token (input hidden): ").strip()
+    if not token:
+        print("[-] No access token provided. Exiting.")
+        sys.exit(1)
+    try:
+        verify_and_save(KiteConnect(api_key=config.KITE_API_KEY), token)
+    except Exception as e:
+        print(f"\n[-] Access token rejected by Kite: {e}")
+        print("[-] .env was not changed.")
+        sys.exit(1)
+
+
+def require(name, value):
+    if not value:
+        print(f"[-] Please set {name} in .env (see .env.example) or as an environment variable.")
+        sys.exit(1)
+
+
 def main():
-    if not config.KITE_API_KEY or config.KITE_API_KEY == "your_kite_api_key_here":
-        print("[-] Please set your KITE_API_KEY in config.py or via environment variable.")
-        sys.exit(1)
-    if not config.KITE_API_SECRET or config.KITE_API_SECRET == "your_kite_api_secret_here":
-        print("[-] Please set your KITE_API_SECRET in config.py or via environment variable.")
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description="Obtain a Kite access token and save it to .env")
+    parser.add_argument("--access-token", nargs="?", const="", default=None, metavar="TOKEN",
+                        help="use an existing access token (omit the value for a hidden prompt)")
+    args = parser.parse_args()
+
+    require("KITE_API_KEY", config.KITE_API_KEY)
+
+    # Existing access token passed in: needs only the API key
+    if args.access_token is not None:
+        use_existing_access_token(args.access_token.strip())
+        return
 
     # 1. Try automated login if credentials are provided
     req_token = automated_login()
 
-    # 2. Fall back to manual browser login
+    # 2. Otherwise ask how to proceed
     if not req_token:
+        print("\n[1] Log in through the browser (paste redirect URL or request_token)")
+        print("[2] Paste an existing access token")
+        choice = input("Choose 1 or 2 [1]: ").strip() or "1"
+        if choice == "2":
+            use_existing_access_token("")
+            return
         req_token = manual_login()
 
-    # 3. Exchange request_token for access_token
+    # 3. Exchange request_token for access_token (needs API secret)
+    require("KITE_API_SECRET", config.KITE_API_SECRET)
     print("\n[*] Exchanging request_token with Kite Connect API...")
     try:
         kite = KiteConnect(api_key=config.KITE_API_KEY)
         session_data = kite.generate_session(req_token, api_secret=config.KITE_API_SECRET)
-        access_token = session_data["access_token"]
-        kite.set_access_token(access_token)
-
-        # 4. Verify credentials
-        profile = kite.profile()
-        user_name = profile.get("user_name", "Kite Trader")
-        user_id = profile.get("user_id", "Unknown")
-
-        # 5. Save to access_token.txt
-        with open(TOKEN_FILE, "w") as f:
-            f.write(access_token)
-
-        print("\n" + "="*70)
-        print(f" [SUCCESS] Authenticated successfully!")
-        print(f" User: {user_name} ({user_id})")
-        print(f" Saved Access Token to: {TOKEN_FILE}")
-        print(f" Valid until: Tomorrow morning ~06:00 AM IST")
-        print("="*70)
-        print("\nYou can now start the terminal by running: python data_fetcher.py")
-
+        verify_and_save(kite, session_data["access_token"])
     except Exception as e:
         print(f"\n[-] Authentication failed: {e}")
         sys.exit(1)
 
 if __name__ == "__main__":
     main()
-
